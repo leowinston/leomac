@@ -6,7 +6,7 @@ Built by Leo Winston. A zetamac-style arithmetic drill with the theming and cust
 
 ## Why this exists
 
-I practice mental math for quant-finanace interview prep. [Zetamac](https://arithmetic.zetamac.com) has the right drill but keeps no history; [Monkeytype](https://monkeytype.com) has the customization and progress tracking but is a typing test. leomac applies the Monkeytype model to arithmetic: the same fast drill, plus themes, alternative numeral systems, an on-screen keypad, and a record of every run. Because runs persist to Supabase, an AI assistant with database access reads the history and gives targeted feedback — for example, which operation is slowest by average solve time.
+I practice mental math for fun and for speed. [Zetamac](https://arithmetic.zetamac.com) has the right drill but keeps no history; [Monkeytype](https://monkeytype.com) has the customization and progress tracking but is a typing test. leomac applies the Monkeytype model to arithmetic: the same fast drill, plus themes, alternative numeral systems, an on-screen keypad, and a record of every run. Because runs persist to Supabase, an AI assistant with database access reads the history and gives targeted feedback — for example, which operation is slowest by average solve time.
 
 ## Features
 
@@ -36,7 +36,9 @@ index.html  ──writes──▶  Supabase (Postgres)
      └────reads──── AI assistant (SQL over run history)
 ```
 
-Light-weight for personal use to track my progress. The client talks to Supabase directly with the JavaScript SDK. Row-level security limits every read and write to the signed-in user. The publishable key is in the client on purpose
+Light-weight for personal use to track my progress. The client talks to Supabase directly with the JavaScript SDK. Row-level security limits every read and write to the signed-in user. The publishable key is in the client on purpose.
+
+Sync needs the Supabase project to be running. While it's paused, runs are kept on the device only.
 
 ## Data model
 
@@ -54,6 +56,10 @@ Table `public.runs`:
 | `config` | jsonb | operations, ranges, numeral system, keypad |
 | `problems` | jsonb | array of every problem: text, answer, solve time, miss flag |
 
-The `problems` array is the key design choice. It makes per-problem analysis possible, instead of storing only a final score. Tracks:
-1. Slowest operation
-2. Weakest operand ranges 
+The `problems` array is the key design choice. It makes per-problem analysis possible, instead of storing only a final score. From it, the app shows after every run:
+
+1. Solve time for each problem, as a bar chart, with the run's median as a line
+2. Problems missed on the first try, marked in red
+3. The three slowest problems of the run
+
+Over many runs, the home screen shows each mode's personal best, its score chart, and the average score and first-try accuracy of its last 10 runs. Questions that span the whole history, such as which operation is slowest on average or which operand ranges are weakest, are what the AI assistant answers by reading `public.runs`.
