@@ -270,6 +270,11 @@ body.intro #pane-config .rise{animation:rise .7s cubic-bezier(.2,.8,.2,1) both;a
 .res-top .tag[hidden]{display:none}
 #pane-results .stats3{text-align:center;margin-bottom:2rem}
 .res-top .tag.warn{background:none;color:var(--error);border:1px solid var(--error)}
+/* one line under the score: the operation that cost the most this run, and how the run sits against recent ones */
+.res-top .insight{margin-top:.75rem;font-size:var(--fs-1);color:var(--sub);line-height:1.6}
+.res-top .insight:empty{display:none}
+.res-top .insight span{direction:ltr;unicode-bidi:bidi-override}
+.res-top .insight .hi{color:var(--text)}
 .run-chart{margin-bottom:2rem}
 .run-chart .head{display:flex;justify-content:space-between;gap:1rem;margin-bottom:.5rem}
 .run-chart .head .label:last-child{white-space:normal;text-align:right}
@@ -441,6 +446,7 @@ body.intro #pane-config .rise{animation:rise .7s cubic-bezier(.2,.8,.2,1) both;a
       <div class="res-score" id="r-score">0</div>
       <div class="label" id="r-sub"></div>
       <span class="tag" id="r-pb" hidden>new personal best</span>
+      <p class="insight" id="r-insight"></p>
     </div>
     <div class="run-chart" id="run-chart">
       <div class="head"><span class="label">solve time per problem</span><span class="label" id="r-med"></span></div>
@@ -1041,10 +1047,52 @@ function padPress(k){
   renderGhost();
   checkBuf();
 }
+/* ---------------- insight: one line after each run ----------------
+   reads only this run's problems and the runs already kept for this mode, so it works with no network.
+   parts are [text, kind]: kind "hi" is the named thing, "n" a number, "" plain words. */
+/* insight:start */
+const DIGIT_WORD=["","one","two","three","four","five","six"];
+function medianOf(xs){ const s=[...xs].sort((a,b)=>a-b),n=s.length;return n?(n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2):0; }
+function insightParts(problems,earlierRuns,sys){
+  const num=v=>[toNum(v,sys||"western"),"n"], ps=Array.isArray(problems)?problems:[], parts=[];
+  if(ps.length){
+    const secs=p=>p.ms/1000, overall=medianOf(ps.map(secs));
+    const split=p=>String(p.p).split(" "), groups={};
+    const opsSeen=new Set(ps.map(p=>split(p)[1]));
+    /* several operations: compare them. one operation: compare the sizes of its numbers instead */
+    const keyOf=opsSeen.size>1?p=>split(p)[1]
+      :p=>{ const [l,o,r]=split(p);return `${DIGIT_WORD[l.length]||l.length}-digit ${o} ${DIGIT_WORD[r.length]||r.length}-digit`; };
+    ps.forEach(p=>{ const k=keyOf(p);(groups[k]=groups[k]||[]).push(p); });
+    const counted=Object.entries(groups).filter(([,g])=>g.length>=3)
+      .map(([k,g])=>({k,med:medianOf(g.map(secs)),miss:g.filter(p=>p.missed).length}));
+    if(counted.length>=2){
+      const worst=counted.reduce((a,b)=>b.med>a.med?b:a);
+      if(worst.med>overall){
+        parts.push([worst.k,"hi"],[" cost you most: ",""],num(worst.med.toFixed(1)+"s"),[" median vs ",""],num(overall.toFixed(1)+"s"),[" overall",""]);
+        if(worst.miss)parts.push([", ",""],num(worst.miss),[` missed first try`,""]);
+      }
+    }
+  }
+  const prev=(Array.isArray(earlierRuns)?earlierRuns:[]).slice(0,10);
+  if(prev.length>=3){
+    const avg=prev.reduce((a,r)=>a+r.score,0)/prev.length, d=Math.round(ps.length-avg), label=`last-${prev.length} average`;
+    if(parts.length)parts.push([" · ",""]);
+    if(d>0)parts.push(num("+"+d),[` over your ${label} (`,""],num(Math.round(avg)),[")",""]);
+    else if(d<0)parts.push(num(-d),[` under your ${label} (`,""],num(Math.round(avg)),[")",""]);
+    else parts.push([`right at your ${label} (`,""],num(Math.round(avg)),[")",""]);
+  }
+  return parts;
+}
+function insightFor(problems,earlierRuns,sys){ return insightParts(problems,earlierRuns,sys).map(p=>p[0]).join(""); }
+/* insight:end */
+function renderInsight(problems,earlierRuns){
+  $("r-insight").innerHTML=insightParts(problems,earlierRuns,S.numsys)
+    .map(([t,k])=>k==="hi"?`<span class="hi">${esc(t)}</span>`:k?`<span>${esc(t)}</span>`:esc(t)).join("");
+}
 function endGame(){
   clearInterval(game.tick);
   const g=game, dur=S.dur, mode=curMode(), saved=!g.unranked;
-  const prevBest=Math.max(-1,...modeRuns().map(r=>r.score));
+  const earlier=modeRuns(), prevBest=Math.max(-1,...earlier.map(r=>r.score));
   const acc=g.attempted?Math.round(100*(g.attempted-g.firstTryMiss)/g.attempted):null;
   const avgMs=g.problems.length?Math.round(g.problems.reduce((a,p)=>a+p.ms,0)/g.problems.length):null;
   const run={
@@ -1072,6 +1120,7 @@ function endGame(){
   game=null;
   go("results");
   drawRunChart(g.problems);
+  renderInsight(g.problems,saved?earlier:[]);
   if(isPb)celebrate();
   if(saved)saveRun(run).then(r=>{
     if(sbUser)$("sess-note").textContent=r.cloud?"synced to supabase ● claude can read your history any time.":"couldn't reach supabase — saved on this device only.";
