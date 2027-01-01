@@ -38,7 +38,7 @@ index.html  ──writes──▶  Supabase (Postgres)
 
 Light-weight for personal use to track my progress. The client talks to Supabase directly with the JavaScript SDK. Row-level security limits every read and write to the signed-in user. The publishable key is in the client on purpose.
 
-Sync needs the Supabase project to be running. While it's paused, runs are kept on the device only.
+Sync needs the Supabase project to be running. While it's paused, runs wait on the device and go up once it's back.
 
 ## Data model
 
