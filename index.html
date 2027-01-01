@@ -599,6 +599,7 @@ function initAuth(){
   if(!sb){authPending=false;return;}
   sb.auth.onAuthStateChange((ev,s)=>{
     sbUser=s?.user||null;
+    if(sbUser)lsSet("leomac.owner",sbUser.id);
     setCloud(!!sbUser,sbUser?.email||"");
     /* defer: supabase calls inside this callback can deadlock */
     if(ev==="INITIAL_SESSION"||ev==="SIGNED_IN"||ev==="SIGNED_OUT")setTimeout(onUserReady,0);
@@ -610,29 +611,85 @@ async function onUserReady(){
     /* getUser hits the server, so prefs changed on another device win over the cached session */
     const {data}=await sb.auth.getUser().catch(()=>({data:null}));
     const p=data?.user?.user_metadata?.prefs;
-    if(p){mergePrefs(p,SYNC_KEYS);applyAll();lsSet("leomac.prefs",pick(SYNC_KEYS));}
+    if(p){latePrefs=p;if(!game)applyLatePrefs();}
     else savePrefs();
   }
   await loadHistory();
 }
+/* settings that arrive mid-run wait for it to end: a run is filed under the mode it was played in */
+let latePrefs=null;
+function applyLatePrefs(){
+  const p=latePrefs;latePrefs=null;
+  mergePrefs(p,SYNC_KEYS);applyAll();lsSet("leomac.prefs",pick(SYNC_KEYS));
+}
+const authError=e=>/fetch|load failed|network/i.test(e.message)?"can't reach cloud sync right now. your runs stay on this device.":"error: "+e.message;
 async function signIn(){
   const email=$("auth-email").value.trim(), pass=$("auth-pass").value, note=$("auth-note");
   if(!sb||!email||!pass){note.textContent="enter email and password.";return;}
   const {error}=await sb.auth.signInWithPassword({email,password:pass});
-  note.textContent=error?("error: "+error.message):"signed in.";
+  note.textContent=error?authError(error):"signed in.";
 }
 async function signUp(){
   const email=$("auth-email").value.trim(), pass=$("auth-pass").value, note=$("auth-note");
   if(!sb||!email||!pass){note.textContent="enter email and a new password first.";return;}
   if(pass.length<8){note.textContent="password needs 8+ characters.";return;}
   const {error}=await sb.auth.signUp({email,password:pass});
-  note.textContent=error?("error: "+error.message):"account created — check your email once to confirm, then sign in.";
+  note.textContent=error?authError(error):"account created — check your email once to confirm, then sign in.";
 }
-async function signOut(){ if(sb)await sb.auth.signOut(); }
-async function saveRun(run){
-  if(!sb||!sbUser)return{cloud:false};
-  const {error}=await sb.from("runs").insert(run);
-  if(error){console.warn("save failed",error);return{cloud:false};}
+async function signOut(){ localStorage.removeItem("leomac.owner");if(sb)await sb.auth.signOut(); }
+/* a run the cloud didn't take waits in leomac.unsent and goes up the next time sync works.
+   leomac.owner is the account last signed in here: while sync is down the page can't tell who you are,
+   so a run is kept for that account, and never sent to another one */
+/* sync:start */
+const sameRun=(a,b)=>a.score===b.score&&a.dur===b.dur&&Math.abs(new Date(a.at)-new Date(b.at))<120000;
+/* cloud runs plus this device's runs the cloud doesn't have, newest first; each cloud run covers one local run */
+function mergeRuns(cloud,local){
+  const left=[...cloud], extra=local.filter(r=>{ const i=left.findIndex(c=>sameRun(c,r));if(i<0)return true;left.splice(i,1);return false; });
+  return [...cloud,...extra].sort((a,b)=>new Date(b.at)-new Date(a.at));
+}
+/* sends what this account is owed, oldest first. "saved?" comes first: a save whose reply got lost is already up there */
+async function sendUnsent(list,owner,api){
+  const done=new Set();
+  for(const u of [...list].reverse()){
+    if(u.owner!==owner)continue;
+    try{ if(!await api.has(u))await api.insert({...u.run,created_at:u.at}); }
+    catch(e){ break; }
+    done.add(u.at);
+  }
+  return done;
+}
+/* sync:end */
+function unsentRuns(){ const u=lsGet("leomac.unsent");return Array.isArray(u)?u:[]; }
+const forgetUnsent=ats=>lsSet("leomac.unsent",unsentRuns().filter(u=>!ats.has(u.at)));
+const ok=({data,error})=>{ if(error)throw error;return data; };
+const runsApi={
+  has:async u=>{
+    /* 25 s, because two runs are never closer than 30 */
+    const near=ms=>new Date(+new Date(u.at)+ms).toISOString();
+    return ok(await sb.from("runs").select("created_at").eq("score",u.run.score).eq("duration_s",u.run.duration_s)
+      .gte("created_at",near(-25000)).lte("created_at",near(25000)).limit(1)).length>0;
+  },
+  insert:async run=>ok(await sb.from("runs").insert(run)),
+};
+let sending=false;
+async function flushUnsent(){
+  const owner=sbUser?.id;
+  if(!owner||sending||!unsentRuns().some(u=>u.owner===owner))return;
+  const go=async()=>forgetUnsent(await sendUnsent(unsentRuns(),owner,runsApi));
+  sending=true;
+  /* one tab at a time, or two could send the same run */
+  try{ if(navigator.locks)await navigator.locks.request("leomac.unsent",{ifAvailable:true},lock=>lock&&go());else await go(); }
+  catch(e){ console.warn("resend failed",e); }
+  sending=false;
+}
+async function saveRun(run,at){
+  const owner=sbUser?.id||lsGet("leomac.owner");
+  if(!owner)return{cloud:false};
+  lsSet("leomac.unsent",[{owner,at,run},...unsentRuns()].slice(0,200));
+  if(!sb||!sbUser)return{cloud:false,waits:true};
+  try{ ok(await sb.from("runs").insert(run)); }
+  catch(e){ console.warn("save failed",e);return{cloud:false,waits:true}; }
+  forgetUnsent(new Set([at]));
   return{cloud:true};
 }
 
@@ -676,15 +733,17 @@ const opsGlyphs=()=>OPS.filter(k=>S.ops[k]).map(k=>GLYPH[k]).join(" ");
 /* the mode: configuration name when there is one (otherwise just the operations) and the duration */
 function modeName(){ return (cfgName()||opsGlyphs())+" · "+S.dur+"s"; }
 
-/* ---------------- run history (cloud when signed in, this device otherwise) ---------------- */
+/* ---------------- run history (cloud plus this device when signed in, this device otherwise) ---------------- */
 function localRuns(){ const r=lsGet("leomac.runs");return Array.isArray(r)?r:[]; }
 async function loadHistory(){
-  hist=localRuns().map(r=>({...r,mode:r.mode||modeKey(null)}));
+  const local=()=>localRuns().map(r=>({...r,mode:r.mode||modeKey(null)}));
+  hist=local();
   if(sb&&sbUser){
     histLoading=true;renderHome();
+    await flushUnsent();
     const {data,error}=await sb.from("runs").select("created_at,duration_s,score,first_try_accuracy,config")
       .order("created_at",{ascending:false}).limit(500);
-    if(!error&&data)hist=data.map(r=>({at:r.created_at,dur:r.duration_s,score:r.score,acc:r.first_try_accuracy==null?null:+r.first_try_accuracy,mode:modeKey(r.config)}));
+    if(!error&&data)hist=mergeRuns(data.map(r=>({at:r.created_at,dur:r.duration_s,score:r.score,acc:r.first_try_accuracy==null?null:+r.first_try_accuracy,mode:modeKey(r.config)})),local());
     else console.warn("history load failed",error);
   }
   histLoading=false;
@@ -709,6 +768,7 @@ function go(p){
   $("nav-settings").classList.toggle("active",p==="settings");
   if(game&&p!=="game")abandonGame();
   document.body.classList.toggle("playing",p==="game");
+  if(latePrefs&&p!=="game")applyLatePrefs();
   if(p==="config")renderHome();
 }
 
@@ -1055,7 +1115,8 @@ function endGame(){
   };
   /* a new peak on this mode's graph: beats every earlier run of the same configuration and length */
   const isPb=saved&&g.score>0&&prevBest>=0&&g.score>prevBest;
-  if(saved)recordRun({at:new Date().toISOString(),dur,score:g.score,acc,mode});
+  const at=new Date().toISOString();
+  if(saved)recordRun({at,dur,score:g.score,acc,mode});
   sessions.unshift({score:g.score,name:modeName()+(saved?"":" · not saved"),at:new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})});
   $("r-score").textContent=g.score;
   $("r-sub").textContent="problems · "+modeName();
@@ -1073,8 +1134,8 @@ function endGame(){
   go("results");
   drawRunChart(g.problems);
   if(isPb)celebrate();
-  if(saved)saveRun(run).then(r=>{
-    if(sbUser)$("sess-note").textContent=r.cloud?"synced to supabase ● claude can read your history any time.":"couldn't reach supabase — saved on this device only.";
+  if(saved)saveRun(run,at).then(r=>{
+    if(r.cloud||r.waits)$("sess-note").textContent=r.cloud?"synced to supabase ● claude can read your history any time.":"couldn't reach supabase — saved on this device, and sent the next time sync works.";
   });
 }
 
