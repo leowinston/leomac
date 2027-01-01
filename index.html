@@ -229,6 +229,29 @@ body.intro #pane-config .rise{animation:rise .7s cubic-bezier(.2,.8,.2,1) both;a
 .toast.show.tap{transform:translate(-50%,0) scale(.94);transition:opacity .2s,transform .07s ease-out}
 .toast b{color:var(--error);font-weight:500}
 
+/* ---------- learn a number style ---------- */
+#pane-learn{text-align:center}
+#pane-learn h2{font-size:var(--fs-3);font-weight:500}
+#pane-learn .note{color:var(--sub);font-size:var(--fs-1);margin:.375rem auto 0;max-width:24rem}
+.ln-key{display:grid;grid-template-columns:repeat(5,1fr);gap:.5rem;margin:1.5rem 0}
+.ln-key div{background:var(--sub-alt);border-radius:var(--r);padding:.625rem 0}
+.ln-key b{display:block;font-size:var(--fs-4);font-weight:500;line-height:1.3}
+.ln-key span{color:var(--sub);font-size:var(--fs-1)}
+.ln-bar{height:.25rem;border-radius:1rem;background:var(--sub-alt);overflow:hidden;margin:.5rem 0 5vh}
+.ln-bar i{display:block;height:100%;width:0;background:var(--main);transition:width .25s}
+.ln-num{font-size:clamp(3.5rem,16vw,5rem);line-height:1.3;letter-spacing:.04em}
+.ln-num,.ln-key b,.ln-row b{direction:ltr;unicode-bidi:bidi-override}
+.ln-say{min-height:1.5rem;margin:.5rem 0 1rem;color:var(--sub);font-size:var(--fs-2)}
+.ln-say b{color:var(--main);font-weight:700}
+#learn-in{display:block;margin:0 auto;background:var(--sub-alt);border:none;border-radius:var(--r);color:var(--text);font-size:2rem;text-align:center;width:12.5rem;padding:.625rem;caret-color:var(--caret)}
+#learn-in:focus{outline:none;box-shadow:0 0 0 2px var(--main)}
+#learn-in.miss,#learn-ghost-wrap.miss{box-shadow:0 0 0 2px var(--error)}
+.ln-row{display:flex;justify-content:center;flex-wrap:wrap;gap:.5rem;margin:1rem 0 2rem;color:var(--sub);font-size:var(--fs-2)}
+.ln-row span{background:var(--sub-alt);border-radius:var(--r);padding:.5rem .875rem}
+.ln-row b{color:var(--text);font-size:var(--fs-3);font-weight:500;margin-right:.375rem}
+.learn-home{display:block;margin:0 auto}
+.learn-home[hidden]{display:none}
+
 /* keypad: one element, two widths, slides between sides on the shared spring.
    the side arrow lives in the space the compact pad leaves free; the size toggle sits in the hud corner */
 .tool{width:2.25rem;height:2rem;border-radius:var(--r);background:var(--sub-alt);color:var(--sub);display:inline-flex;align-items:center;justify-content:center;transition:color .15s}
@@ -394,6 +417,7 @@ body.intro #pane-config .rise{animation:rise .7s cubic-bezier(.2,.8,.2,1) both;a
       </div>
       <button class="start rise" style="--i:4" onclick="startGame()">start</button>
       <p class="kbd-hint rise" style="--i:5">press <kbd>tab</kbd> to start</p>
+      <button class="linkbtn learn-home" id="learn-home" onclick="openLearn()" hidden></button>
     </div>
   </section>
 
@@ -464,6 +488,41 @@ body.intro #pane-config .rise{animation:rise .7s cubic-bezier(.2,.8,.2,1) both;a
     </div>
   </section>
 
+  <!-- LEARN A NUMBER STYLE -->
+  <section class="pane" id="pane-learn">
+    <div id="learn-intro">
+      <h2 id="learn-title"></h2>
+      <p class="note">look them over, then read about twenty numbers and type each one in ordinary digits. it's practice, so it never counts as a run.</p>
+      <div class="ln-key" id="learn-key"></div>
+      <div class="res-actions">
+        <button class="btn primary" onclick="startLearn()">start</button>
+        <button class="btn" onclick="go('settings')">back</button>
+      </div>
+    </div>
+    <div id="learn-play" hidden>
+      <div class="ln-bar"><i id="learn-fill"></i></div>
+      <div class="ln-num" id="learn-num"></div>
+      <p class="ln-say" id="learn-say" role="status" aria-live="polite"></p>
+      <input id="learn-in" inputmode="numeric" autocomplete="off" aria-label="the number in ordinary digits">
+      <div class="answer-ghost" id="learn-ghost-wrap"><span id="learn-ghost"></span><span class="caret"></span></div>
+      <div class="pad-area" id="learn-pad-area"><div class="pad" id="learn-pad"></div></div>
+    </div>
+    <div id="learn-end" hidden>
+      <h2>lesson done</h2>
+      <div class="stats3" style="margin-top:1.5rem">
+        <div><div class="v" id="learn-acc"></div><div class="label">first-try</div></div>
+        <div><div class="v" id="learn-med"></div><div class="label">median read</div></div>
+        <div><div class="v" id="learn-back"></div><div class="label">came back</div></div>
+      </div>
+      <p class="note" id="learn-miss-note" style="margin-top:1.5rem"></p>
+      <div class="ln-row" id="learn-miss"></div>
+      <div class="res-actions">
+        <button class="btn primary" onclick="startLearn()">again</button>
+        <button class="btn" onclick="go('config')">home</button>
+      </div>
+    </div>
+  </section>
+
   <!-- SETTINGS -->
   <section class="pane" id="pane-settings">
     <div class="set">
@@ -480,6 +539,7 @@ body.intro #pane-config .rise{animation:rise .7s cubic-bezier(.2,.8,.2,1) both;a
       <div class="set-h">number style</div>
       <div class="num-grid" id="numerals"></div>
       <p class="set-note">changes how problems, answers and the on-screen pad are displayed, apple lock-screen style.</p>
+      <div><button class="btn" id="learn-btn" onclick="openLearn()" hidden></button><p class="set-note" id="learn-note"></p></div>
     </div>
 
     <div class="set">
@@ -1257,7 +1317,7 @@ function buildThemes(){
 }
 function applyNumsys(){
   document.querySelectorAll(".ncard").forEach(x=>x.classList.toggle("on",x.dataset.n===S.numsys));
-  labelPad();
+  labelPad();labelLearn();
   if(game){renderProblem();renderGhost();}
 }
 function buildNumerals(){
@@ -1281,6 +1341,107 @@ function applyAll(){
   if($("pane-config").classList.contains("show"))renderHome();
 }
 
+/* ---------------- learn a number style ----------------
+   a lesson reads numbers in the chosen style; answers are typed in western digits. results stay on this device
+   under leomac.learn: never synced, never a run */
+/* learn:start */
+const LOOKALIKES={eastern_arabic:[[4,6],[2,3]],devanagari:[[6,9]],bangla:[[4,8]]};
+function shuffled(a){ a=[...a];for(let i=a.length-1;i>0;i--){ const j=rnd(0,i);[a[i],a[j]]=[a[j],a[i]]; }return a; }
+/* 10 digits, then 4 numbers built from the digits that look alike, then 4 two-digit and 2 three-digit numbers */
+function lessonPrompts(sys){
+  const P=LOOKALIKES[sys]||[];
+  const pairs=P.length>1?P.flatMap(([a,b])=>[`${a}${b}`,`${b}${a}`]):P.flatMap(([a,b])=>[`${a}${b}`,`${b}${a}`,`${a}${a}`,`${b}${b}`]);
+  const seen=new Set(pairs), pick=(lo,hi,n)=>{ const o=[];while(o.length<n){ const v=String(rnd(lo,hi));if(!seen.has(v)){seen.add(v);o.push(v);} }return o; };
+  return[...shuffled("0123456789"),...shuffled(pairs),...pick(10,99,4),...pick(100,999,2)];
+}
+function newLesson(sys){ return{sys,queue:lessonPrompts(sys).map(n=>({n,again:false})),total:0,firstTry:0,back:0,times:[],missed:{},miss:false}; }
+/* typed is complete (as long as the number). a miss keeps the prompt up until it is typed right, and sends it back 3 later */
+function answerLesson(L,typed,ms){
+  const q=L.queue[0], ok=typed===q.n;
+  if(!ok){
+    if(!L.miss){
+      L.miss=true;
+      [...q.n].forEach((d,i)=>{ if(typed[i]!==d)L.missed[d]=(L.missed[d]||0)+1; });
+    }
+    return false;
+  }
+  L.queue.shift();
+  if(!q.again){ L.total++;if(!L.miss){L.firstTry++;L.times.push(ms);} }
+  if(L.miss){ L.queue.splice(Math.min(3,L.queue.length),0,{n:q.n,again:true});L.back++; }
+  L.miss=false;
+  return true;
+}
+function lessonResult(L){
+  const t=[...L.times].sort((a,b)=>a-b),m=t.length>>1;
+  return{first_try:Math.round(100*L.firstTry/L.total),median_ms:t.length?Math.round(t.length%2?t[m]:(t[m-1]+t[m])/2):null,missed:L.missed,at:new Date().toISOString()};
+}
+/* learn:end */
+let lesson=null,lessonSys=null,lessonBuf="",lessonT=0;
+function learnShow(id){ for(const x of ["intro","play","end"])$("learn-"+x).hidden=x!==id; }
+function labelLearn(){
+  const on=S.numsys!=="western", nm=NUMSYS[S.numsys].name.split(", ").reverse().join(" ");
+  $("learn-btn").hidden=$("learn-home").hidden=!on;
+  $("learn-btn").textContent=$("learn-home").textContent=`learn to read ${nm}`;
+  const all=lsGet("leomac.learn"), r=all&&all[S.numsys];
+  $("learn-note").textContent=!on?"pick another style and you can learn to read it here.":
+    r?`last lesson: ${r.first_try}% first-try${r.median_ms?`, ${(r.median_ms/1000).toFixed(1)}s to read one`:""}`:"";
+}
+function openLearn(){
+  lesson=null;lessonSys=S.numsys;
+  $("learn-title").textContent=NUMSYS[lessonSys].name;
+  $("learn-key").innerHTML=[..."0123456789"].map(d=>`<div><b>${toNum(d,lessonSys)}</b><span>${d}</span></div>`).join("");
+  learnShow("intro");go("learn");
+}
+function startLearn(){
+  lesson=newLesson(lessonSys);
+  const pad=S.kbd==="pad";
+  $("learn-in").style.display=pad?"none":"block";
+  $("learn-ghost-wrap").style.display=pad?"flex":"none";
+  $("learn-pad-area").style.display=pad?"block":"none";
+  learnShow("play");nextLearn();
+  if(!pad)$("learn-in").focus();
+}
+function nextLearn(){
+  if(!lesson.queue.length)return endLearn();
+  $("learn-num").textContent=toNum(lesson.queue[0].n,lesson.sys);
+  $("learn-say").textContent=lesson.queue[0].again?"this one again":"";
+  $("learn-fill").style.width=100*lesson.total/(lesson.total+lesson.queue.filter(q=>!q.again).length)+"%";
+  lessonT=performance.now();setLearn("");
+}
+function setLearn(v){
+  lessonBuf=v;$("learn-in").value=v;$("learn-ghost").textContent=v;
+  for(const id of ["learn-in","learn-ghost-wrap"])$(id).classList.toggle("miss",lesson.miss);
+}
+function typeLearn(v){
+  if(!lesson||!lesson.queue.length||$("learn-play").hidden||!$("pane-learn").classList.contains("show"))return;
+  const n=lesson.queue[0].n;
+  if(v.length<n.length)return setLearn(v);
+  if(answerLesson(lesson,v.slice(0,n.length),performance.now()-lessonT))return nextLearn();
+  $("learn-say").innerHTML=`it's <b>${n}</b>. type it to go on.`;
+  setLearn("");
+}
+function endLearn(){
+  const r=lessonResult(lesson), all=lsGet("leomac.learn")||{};
+  all[lesson.sys]=r;lsSet("leomac.learn",all);
+  $("learn-acc").textContent=r.first_try+"%";
+  $("learn-med").textContent=r.median_ms?(r.median_ms/1000).toFixed(1)+"s":"–";
+  $("learn-back").textContent=lesson.back;
+  const m=Object.entries(r.missed).sort((a,b)=>b[1]-a[1]||a[0]-b[0]);
+  $("learn-miss-note").textContent=m.length?"digits you missed":"you didn't miss a digit.";
+  $("learn-miss").innerHTML=m.map(([d])=>`<span><b>${toNum(d,lesson.sys)}</b>${d}</span>`).join("");
+  labelLearn();learnShow("end");
+}
+function buildLearn(){
+  PADKEYS.forEach(k=>{
+    const b=document.createElement("button");b.dataset.k=k;
+    if(k==="back"){b.className="fn bksp";b.innerHTML=BKSP_SVG;b.setAttribute("aria-label","backspace");}
+    else{b.textContent=k;if(k==="C")b.className="fn";}
+    b.addEventListener("pointerdown",e=>{e.preventDefault();typeLearn(k==="back"?lessonBuf.slice(0,-1):k==="C"?"":lessonBuf+k);});
+    $("learn-pad").appendChild(b);
+  });
+  $("learn-in").addEventListener("input",e=>typeLearn(e.target.value.replace(/\D/g,"")));
+}
+
 /* ---------------- bouncy buttons ---------------- */
 let pressed=null;
 document.addEventListener("pointerdown",e=>{
@@ -1300,7 +1461,7 @@ document.addEventListener("animationend",e=>{ ["boing","shake"].includes(e.anima
 /* ---------------- init ---------------- */
 mergePrefs(lsGet("leomac.prefs"),SYNC_KEYS);
 mergePrefs(lsGet("leomac.device"),DEV_KEYS);
-buildThemes();buildNumerals();buildPad();
+buildThemes();buildNumerals();buildPad();buildLearn();
 applySize();
 go("config");
 applyAll();
